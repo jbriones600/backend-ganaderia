@@ -1,0 +1,50 @@
+// ==========================================
+// SERVIDOR BACKEND PRINCIPAL (server.js) - VERSIÓN ORGANIZADA
+// ==========================================
+
+const express = require('express');
+const cors = require('cors');
+require('dotenv').config();
+
+// Importar rutas
+const especiesRoutes = require('./routes/especiesRoutes');
+const animalesRoutes = require('./routes/animalesRoutes');
+
+const razasRoutes = require('./routes/razasRoutes');  
+const ubicacionesRoutes = require('./routes/ubicacionesRoutes');
+
+const tiposEventoRoutes = require('./routes/tiposEventoRoutes');
+// Aquí importaremos las futuras rutas: animalesRoutes, usuariosRoutes, etc.
+
+// Inicializar App
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+// Middlewares Globales
+app.use(cors());
+app.use(express.json());
+
+// --- Definición de Rutas Base ---
+
+// Ruta de bienvenida
+app.get('/', (req, res) => {
+    res.send('API Ganadera funcionando correctamente.');
+});
+
+// Usar las rutas importadas
+// Le decimos: "Todo lo que empiece por /api/especies, manéjalo con especiesRoutes"
+app.use('/api/especies', especiesRoutes);
+app.use('/api/animales', animalesRoutes);
+
+app.use('/api/razas', razasRoutes);  
+app.use('/api/ubicaciones', ubicacionesRoutes);
+
+app.use('/api/tipos-evento', tiposEventoRoutes);
+
+
+// Iniciar Servidor
+// Nota: Ya no necesitamos el bloque de prueba de conexión aquí, 
+// la conexión se establece cuando se usa por primera vez en el controlador.
+app.listen(PORT, () => {
+    console.log(`\n🚀 Servidor backend organizado corriendo en: http://localhost:${PORT}`);
+});
