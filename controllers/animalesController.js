@@ -1,121 +1,201 @@
-// controllers/animalesController.js (ACTUALIZADO PARA FASE 8)
+// backend/controllers/animalesController.js (CÓDIGO COMPLETO CORREGIDO)
 const db = require('../config/db');
 
-// --- OBTENER TODOS LOS ANIMALES ACTIVOS (GET) ---
+// --- OBTENER TODOS LOS ANIMALES (LISTA PRINCIPAL) ---
 const getAnimales = async (req, res) => {
     try {
         const sqlQuery = `
             SELECT 
-                a.animal_id, a.codigo_arete, a.nombre_alias, a.sexo, a.fecha_nacimiento, a.estado, a.especie_id, a.raza_id, a.ubicacion_actual_id, a.origen,
-                e.nombre AS especie_nombre,
-                r.nombre AS raza_nombre,
-                u.nombre AS ubicacion_nombre
+                a.animal_id,
+                a.codigo_arete,
+                a.nombre_alias,
+                a.fecha_nacimiento,
+                a.sexo,
+                a.estado,
+                e.nombre as especie_nombre,
+                r.nombre as raza_nombre,
+                u.nombre as ubicacion_nombre,
+                a.foto_url
             FROM animales a
             LEFT JOIN especies e ON a.especie_id = e.especie_id
             LEFT JOIN razas r ON a.raza_id = r.raza_id
             LEFT JOIN ubicaciones u ON a.ubicacion_actual_id = u.ubicacion_id
-            WHERE a.estado = 'Activo'  -- <-- ¡CAMBIO IMPORTANTE! Solo mostrar activos
-            ORDER BY a.animal_id DESC;
+            WHERE a.estado = 'Activo'
+            ORDER BY a.fecha_registro DESC
         `;
         const [rows] = await db.query(sqlQuery);
         res.json(rows);
     } catch (error) {
         console.error('Error al obtener animales:', error);
-        res.status(500).json({ error: 'Error interno al obtener la lista de animales' });
+        res.status(500).json({ error: 'Error interno del servidor' });
     }
 };
 
-// --- CREAR UN NUEVO ANIMAL (POST) ---
-// (Esta función createAnimal NO CAMBIA, déjala como estaba)
+// --- REGISTRAR UN NUEVO ANIMAL ---
 const createAnimal = async (req, res) => {
-   // ... (código existente de createAnimal) ...
-   try {
-        const { codigo_arete, nombre_alias, especie_id, raza_id, sexo, fecha_nacimiento, ubicacion_actual_id, origen } = req.body;
-        if (!codigo_arete || !especie_id || !sexo) { return res.status(400).json({ error: 'Faltan datos obligatorios' }); }
-        const sqlQuery = `INSERT INTO animales (codigo_arete, nombre_alias, especie_id, raza_id, sexo, fecha_nacimiento, ubicacion_actual_id, origen) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
-        const [result] = await db.query(sqlQuery, [codigo_arete, nombre_alias || null, especie_id, raza_id || null, sexo, fecha_nacimiento || null, ubicacion_actual_id || null, origen || null]);
+    try {
+        const {
+            codigo_arete, nombre_alias, especie_id, raza_id, sexo,
+            fecha_nacimiento, ubicacion_actual_id, origen, padre_id, madre_id
+        } = req.body;
+
+        // Validaciones básicas
+        if (!codigo_arete || !especie_id || !sexo || !fecha_nacimiento || !ubicacion_actual_id) {
+            return res.status(400).json({ error: 'Faltan campos obligatorios' });
+        }
+
+        // Verificar duplicados del código de arete
+        const [existing] = await db.query('SELECT animal_id FROM animales WHERE codigo_arete = ?', [codigo_arete]);
+        if (existing.length > 0) {
+            return res.status(400).json({ error: 'El código de arete ya existe' });
+        }
+
+        const sqlQuery = `
+            INSERT INTO animales (codigo_arete, nombre_alias, especie_id, raza_id, sexo, fecha_nacimiento, ubicacion_actual_id, origen, padre_id, madre_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `;
+        
+        // Usamos 'null' si los campos opcionales vienen vacíos o indefinidos
+        const values = [
+            codigo_arete,
+            nombre_alias || null,
+            especie_id,
+            raza_id || null,
+            sexo,
+            fecha_nacimiento,
+            ubicacion_actual_id,
+            origen || null,
+            padre_id || null,
+            madre_id || null
+        ];
+
+        const [result] = await db.query(sqlQuery, values);
         res.status(201).json({ message: 'Animal registrado exitosamente', animalId: result.insertId });
+
     } catch (error) {
-        console.error('Error al crear animal:', error);
-        if (error.code === 'ER_DUP_ENTRY') { return res.status(409).json({ error: 'El código de arete ya existe.' }); }
+        console.error('Error al registrar animal:', error);
         res.status(500).json({ error: 'Error interno al registrar el animal' });
     }
 };
 
-// --- NUEVO: ELIMINAR (BORRADO LÓGICO) UN ANIMAL (DELETE) ---
-const deleteAnimal = async (req, res) => {
+// --- ACTUALIZAR UN ANIMAL EXISTENTE (PUT) ---
+const updateAnimal = async (req, res) => {
     try {
-        const { id } = req.params; // Obtenemos el ID de la URL (ej: /api/animales/5)
+        const { id } = req.params;
+        const {
+            codigo_arete, nombre_alias, especie_id, raza_id, sexo,
+            fecha_nacimiento, ubicacion_actual_id, origen, padre_id, madre_id
+        } = req.body;
 
-        // No borramos, actualizamos el estado a 'Inactivo'
-        const sqlQuery = 'UPDATE animales SET estado = ? WHERE animal_id = ?';
-        const [result] = await db.query(sqlQuery, ['Inactivo', id]);
+        if (!codigo_arete || !especie_id || !sexo || !fecha_nacimiento || !ubicacion_actual_id) {
+            return res.status(400).json({ error: 'Faltan campos obligatorios' });
+        }
+
+        // Verificar duplicados de arete (excluyendo al animal actual)
+        const [existing] = await db.query(
+            'SELECT animal_id FROM animales WHERE codigo_arete = ? AND animal_id != ?',
+            [codigo_arete, id]
+        );
+        if (existing.length > 0) {
+            return res.status(400).json({ error: 'El código de arete ya está en uso por otro animal' });
+        }
+
+        const sqlQuery = `
+            UPDATE animales 
+            SET codigo_arete = ?, nombre_alias = ?, especie_id = ?, raza_id = ?, sexo = ?, 
+                fecha_nacimiento = ?, ubicacion_actual_id = ?, origen = ?, padre_id = ?, madre_id = ?
+            WHERE animal_id = ?
+        `;
+
+        const values = [
+            codigo_arete,
+            nombre_alias || null,
+            especie_id,
+            raza_id || null,
+            sexo,
+            fecha_nacimiento,
+            ubicacion_actual_id,
+            origen || null,
+            padre_id || null,
+            madre_id || null,
+            id
+        ];
+
+        const [result] = await db.query(sqlQuery, values);
 
         if (result.affectedRows === 0) {
             return res.status(404).json({ error: 'Animal no encontrado' });
         }
 
-        res.json({ message: 'Animal marcado como inactivo exitosamente' });
+        res.json({ message: 'Animal actualizado exitosamente' });
+
     } catch (error) {
-        console.error('Error al eliminar animal:', error);
-        res.status(500).json({ error: 'Error interno al intentar eliminar el animal' });
+        console.error('Error al actualizar animal:', error);
+        res.status(500).json({ error: 'Error interno al actualizar el animal' });
     }
 };
 
-// --- NUEVO: ACTUALIZAR UN ANIMAL EXISTENTE (PUT) ---  
-const updateAnimal = async (req, res) => {  
-    try {  
-        const { id } = req.params; // ID del animal a editar  
-        // Obtenemos los datos del cuerpo de la petición  
-        const {   
-            codigo_arete, nombre_alias, especie_id, raza_id,   
-            sexo, fecha_nacimiento, ubicacion_actual_id, origen   
-        } = req.body;  
-  
-        // Validaciones básicas (igual que en create)  
-        if (!codigo_arete || !especie_id || !sexo) {  
-            return res.status(400).json({ error: 'Faltan datos obligatorios para la actualización' });  
-        }  
-  
-        const sqlQuery = `  
-            UPDATE animales   
-            SET codigo_arete = ?, nombre_alias = ?, especie_id = ?, raza_id = ?,   
-                sexo = ?, fecha_nacimiento = ?, ubicacion_actual_id = ?, origen = ?  
-            WHERE animal_id = ?  
-        `;  
-  
-        const [result] = await db.query(sqlQuery, [  
-            codigo_arete,   
-            nombre_alias || null,   
-            especie_id,   
-            raza_id || null,   
-            sexo,   
-            fecha_nacimiento || null,   
-            ubicacion_actual_id || null,   
-            origen || null,  
-            id // El ID va al final para el WHERE  
-        ]);  
-  
-        if (result.affectedRows === 0) {  
-            return res.status(404).json({ error: 'Animal no encontrado para actualizar' });  
-        }  
-  
-        res.json({ message: 'Datos del animal actualizados exitosamente' });  
-  
-    } catch (error) {  
-        console.error('Error al actualizar animal:', error);  
-        // Manejo de error de arete duplicado (si intentan cambiarlo a uno que ya existe)  
-        if (error.code === 'ER_DUP_ENTRY') {  
-            return res.status(409).json({ error: 'El código de arete ya está en uso por otro animal.' });  
-        }  
-        res.status(500).json({ error: 'Error interno al actualizar el animal' });  
-    }  
-};  
-  
-// ¡Actualiza las exportaciones!  
-module.exports = {  
-    getAnimales,  
-    createAnimal,  
-    deleteAnimal,  
-    updateAnimal // <-- NUEVO  
+// --- ELIMINAR (SOFT DELETE) UN ANIMAL ---
+const deleteAnimal = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const sqlQuery = "UPDATE animales SET estado = 'Inactivo' WHERE animal_id = ?";
+        const [result] = await db.query(sqlQuery, [id]);
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ error: 'Animal no encontrado' });
+        }
+        res.json({ message: 'Animal marcado como inactivo' });
+    } catch (error) {
+        console.error('Error al eliminar animal:', error);
+        res.status(500).json({ error: 'Error interno del servidor' });
+    }
+};
+
+// --- NUEVO: OBTENER DETALLES COMPLETOS DE UN ANIMAL POR ID (Incluyendo nombres de padres) ---
+const getAnimalDetailsById = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const sqlQuery = `
+            SELECT 
+                a.*,
+                e.nombre as especie_nombre,
+                r.nombre as raza_nombre,
+                u.nombre as ubicacion_nombre,
+                -- Self-joins para obtener los códigos de los padres
+                padre.codigo_arete as padre_codigo,
+                padre.nombre_alias as padre_alias,
+                madre.codigo_arete as madre_codigo,
+                madre.nombre_alias as madre_alias
+            FROM animales a
+            LEFT JOIN especies e ON a.especie_id = e.especie_id
+            LEFT JOIN razas r ON a.raza_id = r.raza_id
+            LEFT JOIN ubicaciones u ON a.ubicacion_actual_id = u.ubicacion_id
+            -- Join para el padre
+            LEFT JOIN animales padre ON a.padre_id = padre.animal_id
+            -- Join para la madre
+            LEFT JOIN animales madre ON a.madre_id = madre.animal_id
+            WHERE a.animal_id = ? AND a.estado = 'Activo'
+        `;
+
+        const [rows] = await db.query(sqlQuery, [id]);
+
+        if (rows.length === 0) {
+            return res.status(404).json({ error: 'Animal no encontrado' });
+        }
+
+        res.json(rows[0]); // Devolvemos solo el primer resultado
+    } catch (error) {
+        console.error('Error al obtener detalles del animal:', error);
+        res.status(500).json({ error: 'Error interno del servidor' });
+    }
+};
+
+// Exportar TODAS las funciones
+module.exports = {
+    getAnimales,
+    createAnimal,
+    deleteAnimal,
+    updateAnimal,
+    getAnimalDetailsById
 };

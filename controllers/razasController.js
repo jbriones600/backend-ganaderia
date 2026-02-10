@@ -1,14 +1,26 @@
+// backend/controllers/razasController.js (CÓDIGO CORRECTO)
 const db = require('../config/db');
-const getRazas = async (req, res) => {
+
+// --- FUNCIÓN: Obtener razas filtradas por una especie específica ---
+// Esta es la función que el router está buscando desesperadamente
+const getRazasPorEspecie = async (req, res) => {
     try {
-        // Obtenemos las razas y el nombre de su especie asociada
-        const sql = `SELECT r.raza_id, r.nombre, r.especie_id, e.nombre as especie_nombre 
-                     FROM razas r JOIN especies e ON r.especie_id = e.especie_id`;
-        const [rows] = await db.query(sql);
+        // Leemos el ID que viene en la URL (ej: /api/razas/1 -> especieId = 1)
+        const { especieId } = req.params;
+        
+        // Seleccionamos solo las razas que coincidan con ese especie_id
+        const sqlQuery = 'SELECT * FROM razas WHERE especie_id = ? ORDER BY nombre ASC';
+        const [rows] = await db.query(sqlQuery, [especieId]);
+        
+        // Devolvemos la lista filtrada
         res.json(rows);
     } catch (error) {
-        console.error('Error al obtener razas:', error);
-        res.status(500).json({ error: 'Error interno' });
+        console.error('Error al obtener razas por especie:', error);
+        res.status(500).json({ error: 'Error interno del servidor' });
     }
 };
-module.exports = { getRazas };
+
+// ¡IMPORTANTE! Exportamos la función con el nombre correcto
+module.exports = {
+    getRazasPorEspecie
+};
